@@ -24,5 +24,3 @@ def extract_tables_tabula(pdf_path, output_dir="extracted_tables"):
 
     return tables
 
-
-# Example usage
