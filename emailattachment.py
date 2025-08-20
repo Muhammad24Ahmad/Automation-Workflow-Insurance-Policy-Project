@@ -12,11 +12,9 @@ SCOPES = ['https://www.googleapis.com/auth/gmail.readonly']
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
 TOKEN_PATH = os.path.join(BASE_DIR, "token.json")
 
-# Folder for saving PDF attachments
 DOWNLOAD_DIR = os.path.join(BASE_DIR, "downloads")
 os.makedirs(DOWNLOAD_DIR, exist_ok=True)
 
-# Allow configuration via environment variables for portability
 CREDS_PATH = os.environ.get("GMAIL_CREDENTIALS_PATH") or os.path.join(BASE_DIR, "credentials.json")
 ENV_CREDS_JSON = os.environ.get("GMAIL_CREDENTIALS_JSON")
 
