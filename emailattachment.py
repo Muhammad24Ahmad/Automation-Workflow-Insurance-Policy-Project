@@ -7,10 +7,8 @@ from google.oauth2.credentials import Credentials
 from google_auth_oauthlib.flow import InstalledAppFlow
 from googleapiclient.discovery import build
 
-# If modifying scopes, the token may need to be regenerated.
 SCOPES = ['https://www.googleapis.com/auth/gmail.readonly']
 
-# Always resolve paths relative to this file to avoid reading the wrong files.
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
 TOKEN_PATH = os.path.join(BASE_DIR, "token.json")
 
