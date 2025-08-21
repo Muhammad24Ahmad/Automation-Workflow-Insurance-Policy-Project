@@ -2,13 +2,14 @@ from __future__ import print_function
 import os
 import json
 import base64
+import re
 from google.auth.transport.requests import Request
 from google.oauth2.credentials import Credentials
 from google_auth_oauthlib.flow import InstalledAppFlow
 from googleapiclient.discovery import build
 
-SCOPES = ['https://www.googleapis.com/auth/gmail.readonly']
 
+SCOPES = ['https://www.googleapis.com/auth/gmail.readonly']
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
 TOKEN_PATH = os.path.join(BASE_DIR, "token.json")
 
@@ -20,20 +21,14 @@ ENV_CREDS_JSON = os.environ.get("GMAIL_CREDENTIALS_JSON")
 
 
 def save_pdf_attachment(service, msg, msg_id):
-    """
-    Download PDF attachments from a Gmail message and save them locally.
-    """
     saved_files = []
     payload = msg.get("payload", {})
-
     parts = []
     if "parts" in payload:
         parts.extend(payload["parts"])
 
     while parts:
         part = parts.pop(0)
-
-        # Nested parts
         if "parts" in part:
             parts.extend(part["parts"])
 
@@ -48,8 +43,8 @@ def save_pdf_attachment(service, msg, msg_id):
                 ).execute()
 
                 file_data = base64.urlsafe_b64decode(attachment["data"].encode("UTF-8"))
-
                 file_path = os.path.join(DOWNLOAD_DIR, filename)
+
                 with open(file_path, "wb") as f:
                     f.write(file_data)
 
@@ -59,10 +54,50 @@ def save_pdf_attachment(service, msg, msg_id):
     return saved_files
 
 
-def load_credentials():
-    """Load valid credentials, repairing or recreating token.json when needed."""
-    creds = None
+def extract_email_body(msg):
+    """Extracts plain text body from email."""
+    payload = msg.get("payload", {})
+    body = ""
 
+    def get_body(part):
+        data = part.get("body", {}).get("data")
+        if data:
+            return base64.urlsafe_b64decode(data).decode("utf-8", errors="ignore")
+        return ""
+
+    if "parts" in payload:
+        for part in payload["parts"]:
+            mime = part.get("mimeType", "")
+            if mime == "text/plain":
+                body += get_body(part)
+    else:
+        body += get_body(payload)
+
+    return body.strip()
+
+
+def parse_policy_from_text(text):
+    """
+    Find Policy Number and Amount from email body.
+    Example patterns:
+    Policy Number: HI-1980-305768
+    Amount: 1250.50
+    """
+    policy_pattern = r"(?i)(?:policy[_\s]*number|policy[_\s]*id|insurance[_\s]*number|insurance[_\s]*id)[:\s]*([A-Za-z0-9\-]+)"
+    amount_pattern = r"(?:amount[_\s]*requested|requested[_\s]*amount|amount)[:\s]*\$?([\d,]+\.?\d*)"
+
+
+    policy = re.search(policy_pattern, text, re.IGNORECASE)
+    amount = re.search(amount_pattern, text, re.IGNORECASE)
+
+    return {
+        "policy_number": policy.group(1) if policy else None,
+        "amount": amount.group(1) if amount else None,
+    }
+
+
+def load_credentials():
+    creds = None
     if os.path.exists(TOKEN_PATH):
         try:
             creds = Credentials.from_authorized_user_file(TOKEN_PATH, SCOPES)
@@ -91,9 +126,7 @@ def load_credentials():
                     raise RuntimeError("Invalid JSON in GMAIL_CREDENTIALS_JSON")
                 flow = InstalledAppFlow.from_client_config(client_config, SCOPES)
             else:
-                raise FileNotFoundError(
-                    f"Provide credentials.json at {CREDS_PATH} or set env vars"
-                )
+                raise FileNotFoundError(f"Provide credentials.json at {CREDS_PATH} or set env vars")
 
             creds = flow.run_local_server(port=0)
 
@@ -102,29 +135,18 @@ def load_credentials():
 
     return creds
 
-
-def main():
+def fetch_latest_email():
     creds = load_credentials()
     service = build("gmail", "v1", credentials=creds)
 
-    results = service.users().messages().list(userId="me", maxResults=5).execute()
+    results = service.users().messages().list(userId="me", maxResults=1).execute()
     messages = results.get("messages", [])
 
     if not messages:
         print("No emails found.")
-        return
+        return None, None
 
-    for msg in messages:
-        msg_id = msg["id"]
-        msg_data = service.users().messages().get(userId="me", id=msg_id).execute()
+    msg_id = messages[0]["id"]
+    msg_data = service.users().messages().get(userId="me", id=msg_id).execute()
 
-        saved_files = save_pdf_attachment(service, msg_data, msg_id)
-
-        if saved_files:
-            print(f"✅ Email {msg_id} has {len(saved_files)} PDF(s) downloaded")
-        else:
-            print(f"❌ Email {msg_id} has no PDF attachments")
-
-
-if __name__ == "__main__":
-    main()
+    return service, msg_data
